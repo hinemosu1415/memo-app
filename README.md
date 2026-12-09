@@ -28,9 +28,15 @@ pnpm dev
 
 - `workspaces/client/main.tsx`: Reactの画面。
 - `workspaces/client/use-memos.ts`: メモの状態管理とAPI通信を行うカスタムフック。
-- `workspaces/server/index.ts`: Drizzle ORMを使ったCRUD、HonoのAPI、サーバーの起動をまとめています。
+- `workspaces/server/index.ts`: Repositoryの具体実装を生成・注入し、APIを登録してサーバーを起動します。
+- `workspaces/server/factory.ts`: Honoのcontextに注入するRepositoryのinterfaceを型で定義します。
+- `workspaces/server/routes/memo.ts`: APIのルーティング、入力の検証、レスポンスを担当します。
+- `workspaces/server/repository/memo.ts`: メモの型とRepositoryのinterfaceを定義します。
+- `workspaces/server/infrastructure/repository/sqlite/memo.ts`: Drizzle ORMを使ったRepositoryの具体実装です。
 - `workspaces/server/db/schema.ts`: Drizzleのテーブル定義。
 - `workspaces/server/db/index.ts`: SQLite接続とマイグレーションの実行。
 - `drizzle.config.ts`、`workspaces/server/drizzle/`: マイグレーションの設定とSQL。
 - `workspaces/server/data/app.sqlite`: SQLiteファイル。
+
+APIは`IMemoRepository`にだけ依存し、`index.ts`が`SqliteMemoRepository`をHonoのcontextに渡します。DB操作はRepositoryの具体実装に集約しています。
 
