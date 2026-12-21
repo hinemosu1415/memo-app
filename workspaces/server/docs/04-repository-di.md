@@ -20,11 +20,11 @@ pnpm dev
 | ① 保存 | `POST /api/memos` に `{"text":"牛乳を買う"}` を送信 | `201 Created`、本文なし |
 | ② 一覧の再取得 | `GET /api/memos` | `200 OK`、IDを含むメモの配列 |
 
-開発中は、[Viteのプロキシ設定](./vite.config.ts#L6-L11)がポート5173に届いた `/api` へのリクエストを、ポート3001のHonoに転送します。
+開発中は、[Viteのプロキシ設定](../../client/vite.config.ts#L6-L11)がポート5173に届いた `/api` へのリクエストを、ポート3001のHonoに転送します。
 
-[client/main.tsx のフォーム](./workspaces/client/main.tsx#L20-L26)から呼ばれる `addMemo` は、状態管理とAPI通信をまとめたカスタムフック `useMemos` の中にあります。まず、①の送信部分を読みます。
+[client/main.tsx のフォーム](../../client/main.tsx#L20-L26)から呼ばれる `addMemo` は、状態管理とAPI通信をまとめたカスタムフック `useMemos` の中にあります。まず、①の送信部分を読みます。
 
-[client/use-memos.ts 27〜37行](./workspaces/client/use-memos.ts#L27-L37) より抜粋
+[client/use-memos.ts 27〜37行](../../client/use-memos.ts#L27-L37) より抜粋
 
 ```ts
 const response = await fetch("/api/memos", {
@@ -39,7 +39,7 @@ if (!response.ok) throw new Error("メモを追加できませんでした");
 
 ## 2. ルートから保存処理をたどる
 
-[server/routes/memo.ts 31〜35行](./workspaces/server/routes/memo.ts#L31-L35) のPOSTハンドラーには、次の呼び出しがあります。
+[server/routes/memo.ts 31〜35行](../routes/memo.ts#L31-L35) のPOSTハンドラーには、次の呼び出しがあります。
 
 ```ts
 await c.var.MemoRepository.createMemo(text);
@@ -49,7 +49,7 @@ await c.var.MemoRepository.createMemo(text);
 
 ### interfaceで操作を定義する
 
-[server/repository/memo.ts 1〜10行](./workspaces/server/repository/memo.ts#L1-L10)
+[server/repository/memo.ts 1〜10行](../repository/memo.ts#L1-L10)
 
 ```ts
 export type Memo = {
@@ -76,7 +76,7 @@ export interface IMemoRepository {
 
 ### implementsで実装を確認する
 
-[server/infrastructure/repository/sqlite/memo.ts 6〜21行](./workspaces/server/infrastructure/repository/sqlite/memo.ts#L6-L21)
+[server/infrastructure/repository/sqlite/memo.ts 6〜21行](../infrastructure/repository/sqlite/memo.ts#L6-L21)
 
 ```ts
 export class SqliteMemoRepository implements IMemoRepository {
@@ -111,7 +111,7 @@ export class SqliteMemoRepository implements IMemoRepository {
 
 ### Contextで扱う型を決める
 
-[server/factory.ts 1〜10行](./workspaces/server/factory.ts#L1-L10)
+[server/factory.ts 1〜10行](../factory.ts#L1-L10)
 
 ```ts
 import { createFactory } from "hono/factory";
@@ -128,11 +128,11 @@ export const factory = createFactory<HonoEnv>();
 
 HonoのContext（`c`）は、1件のリクエストを処理する間、ミドルウェアとハンドラーが情報を共有するためのオブジェクトです。
 
-`Variables` の `MemoRepository: IMemoRepository` は、`MemoRepository` という名前で扱う値の型を指定します。サーバー本体と[メモのルーター](./workspaces/server/routes/memo.ts#L17)はどちらも `factory.createApp()` を使うため、同じ型定義が適用されます。
+`Variables` の `MemoRepository: IMemoRepository` は、`MemoRepository` という名前で扱う値の型を指定します。サーバー本体と[メモのルーター](../routes/memo.ts#L17)はどちらも `factory.createApp()` を使うため、同じ型定義が適用されます。
 
 ### インスタンスを生成し、Contextに設定する
 
-[server/index.ts 7〜15行](./workspaces/server/index.ts#L7-L15)
+[server/index.ts 7〜15行](../index.ts#L7-L15)
 
 ```ts
 const memoRepository = new SqliteMemoRepository(db);
@@ -175,7 +175,7 @@ app.route("/api/memos", memoRoute);
 
 `createMemo(text: string)` の引数には `string` と書いてあります。では、外部から `{"text":123}` が送られてきた場合、どこで気づけるでしょうか。
 
-[server/routes/memo.ts 1〜15行](./workspaces/server/routes/memo.ts#L1-L15) より抜粋
+[server/routes/memo.ts 1〜15行](../routes/memo.ts#L1-L15) より抜粋
 
 ```ts
 const createMemoSchema = v.object({
@@ -191,7 +191,7 @@ POSTでは、`vValidator` がこのValibotのスキーマを使ってJSONを検�
 | `"   "` | 空白を除くと0文字 | `400` で終了 |
 | `123` | 文字列ではない | `400` で終了 |
 
-[POSTハンドラー](./workspaces/server/routes/memo.ts#L24-L35)は `c.req.valid("json")` から検証済みの本文を取得し、`createMemo(text)` に渡します。検証に失敗したとき、INSERTは実行されません。
+[POSTハンドラー](../routes/memo.ts#L24-L35)は `c.req.valid("json")` から検証済みの本文を取得し、`createMemo(text)` に渡します。検証に失敗したとき、INSERTは実行されません。
 
 Reactの `if (!text.trim()) return;` は空白だけの送信を防ぎます。ただし、APIはフォームを経由せずに呼ぶこともできます。サーバー側で検証する理由はここにあります。
 
@@ -199,7 +199,7 @@ Reactの `if (!text.trim()) return;` は空白だけの送信を防ぎます。�
 
 ### テーブルと列の対応
 
-[server/db/schema.ts 3〜6行](./workspaces/server/db/schema.ts#L3-L6)
+[server/db/schema.ts 3〜6行](../db/schema.ts#L3-L6)
 
 ```ts
 export const memos = sqliteTable("memos", {
@@ -240,7 +240,7 @@ insert into "memos" ("id", "text") values (null, ?)
 
 ### GETでIDを受け取る
 
-[client/use-memos.ts 39〜42行](./workspaces/client/use-memos.ts#L39-L42) に戻り、POST成功後の処理を読みます。
+[client/use-memos.ts 39〜42行](../../client/use-memos.ts#L39-L42) に戻り、POST成功後の処理を読みます。
 
 ```ts
 setText("");
@@ -251,7 +251,7 @@ setMemos((await listResponse.json()) as Memo[]);
 
 `setText("")` で入力欄を空にし、次の `fetch` で一覧を取得します。HTTPメソッドの指定がないため、このリクエストはGETです。
 
-[GETハンドラー](./workspaces/server/routes/memo.ts#L19-L22)は `await c.var.MemoRepository.getMemos()` で配列を受け取り、`c.json(memos)` で返します。`getMemos` が実行するSQLは次のとおりです。
+[GETハンドラー](../routes/memo.ts#L19-L22)は `await c.var.MemoRepository.getMemos()` で配列を受け取り、`c.json(memos)` で返します。`getMemos` が実行するSQLは次のとおりです。
 
 ```sql
 select "id", "text" from "memos" order by "memos"."id" desc
@@ -266,7 +266,7 @@ select "id", "text" from "memos" order by "memos"."id" desc
 ]
 ```
 
-この配列を `setMemos` に渡すと、[Appの一覧部分](./workspaces/client/main.tsx#L31-L35)が再レンダリングされ、`memos.map(...)` で新しいメモが先頭に表示されます。
+この配列を `setMemos` に渡すと、[Appの一覧部分](../../client/main.tsx#L31-L35)が再レンダリングされ、`memos.map(...)` で新しいメモが先頭に表示されます。
 
 ### ジェネリクスで何の型が決まるか
 
@@ -278,13 +278,13 @@ select "id", "text" from "memos" order by "memos"."id" desc
 | `Promise<Memo[]>` | `Memo[]` | 成功時に `await` で得られる配列の型 |
 | `useState<Memo[]>([])` | `Memo[]` | Reactの状態に保持する配列の型 |
 
-[client/use-memos.ts 8〜10行](./workspaces/client/use-memos.ts#L8-L10) の `useState<Memo[]>([])` では、丸括弧の `[]` が初期値で、山括弧の `Memo[]` が今後どんな要素を入れるかを示します。入力欄の `useState("")` では、初期値から `string` と推論できます。
+[client/use-memos.ts 8〜10行](../../client/use-memos.ts#L8-L10) の `useState<Memo[]>([])` では、丸括弧の `[]` が初期値で、山括弧の `Memo[]` が今後どんな要素を入れるかを示します。入力欄の `useState("")` では、初期値から `string` と推論できます。
 
 一方、`(await listResponse.json()) as Memo[]` の `as` は**型アサーション**です。クライアントとサーバーはそれぞれ独立に `Memo` 型を定義しています。仮にサーバーが `text` の代わりに `body` を返しても、`as Memo[]` はその違いを検出せず、プロパティ名も変換しません。
 
 ## 確認問題　削除ボタンを押したらどうなるか
 
-追加と同じ要領で、[削除ボタン](./workspaces/client/main.tsx#L35) → [removeMemo](./workspaces/client/use-memos.ts#L48-L59) → [DELETEハンドラー](./workspaces/server/routes/memo.ts#L37-L52) → [deleteMemo](./workspaces/server/infrastructure/repository/sqlite/memo.ts#L17-L20) をたどってください。
+追加と同じ要領で、[削除ボタン](../../client/main.tsx#L35) → [removeMemo](../../client/use-memos.ts#L48-L59) → [DELETEハンドラー](../routes/memo.ts#L37-L52) → [deleteMemo](../infrastructure/repository/sqlite/memo.ts#L17-L20) をたどってください。
 
 1. `DELETE /api/memos/2` の `2` は、どこで文字列から数値に変わりますか。
 2. IDが2の行がすでに削除されていた場合、何を根拠に `404` を返しますか。
@@ -298,4 +298,4 @@ select "id", "text" from "memos" order by "memos"."id" desc
 
 ---
 
-パスはリポジトリ直下を基準とし、本文では `workspaces/` を省略しています。行番号と生成SQLは添付のコード調査時点のものです。入力例とレスポンス例は説明用です。
+本文のリンクはこの文書からの相対パスです。clientは`workspaces/client/`、serverは`workspaces/server/`にあります。行番号と生成SQLは添付のコード調査時点のものです。入力例とレスポンス例は説明用です。

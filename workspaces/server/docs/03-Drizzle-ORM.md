@@ -80,16 +80,17 @@ SQLite（データベース）
 
 ```text
 memo-app/
-├── workspaces/
-│   └── server/
-│       ├── index.ts         API・DB操作
-│       ├── db/
-│       │   ├── schema.ts    テーブルの定義
-│       │   └── index.ts     DB接続・初期化
-│       ├── drizzle/         マイグレーション
-│       └── data/
-│           └── app.sqlite  データベース
-└── drizzle.config.ts        Drizzle Kitの設定
+└── workspaces/
+    └── server/
+        ├── package.json     serverの依存関係とコマンド
+        ├── index.ts         API・DB操作
+        ├── db/
+        │   ├── schema.ts    テーブルの定義
+        │   └── index.ts     DB接続・初期化
+        ├── drizzle/         マイグレーション
+        ├── drizzle.config.ts Drizzle Kitの設定
+        └── data/
+            └── app.sqlite  データベース
 ```
 
 `db/index.ts` では、SQLiteへの接続とDrizzle ORMの初期化を行っています。
@@ -438,16 +439,16 @@ ADD COLUMN created_at TEXT;
 
 例えば、`schema.ts` のテーブル定義を変更したとき、Drizzle Kitを使用して変更に必要なSQLを生成できます。
 
-Drizzle Kitの設定は、プロジェクトルートの `drizzle.config.ts` で行います。
+Drizzle Kitの設定は、serverパッケージの `workspaces/server/drizzle.config.ts` で行います。以下のパスはserverパッケージを基準にしています。
 
 現在の`memo-app`では、次の項目が設定されています。
 
 | 設定 | 役割 | memo-appでの値 |
 |---|---|---|
 | `dialect` | データベースの種類 | `sqlite` |
-| `schema` | スキーマ定義の場所 | `./workspaces/server/db/schema.ts` |
-| `out` | SQLなどの出力先 | `./workspaces/server/drizzle` |
-| `dbCredentials.url` | DBの接続先 | `./workspaces/server/data/app.sqlite`（標準） |
+| `schema` | スキーマ定義の場所 | `./db/schema.ts` |
+| `out` | SQLなどの出力先 | `./drizzle` |
+| `dbCredentials.url` | DBの接続先 | `./data/app.sqlite`（標準） |
 
 Drizzle Kitは、これらの設定を参照してSQLの生成や適用を行います。
 
