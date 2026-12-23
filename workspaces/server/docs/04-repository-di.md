@@ -10,6 +10,7 @@ Node.js 22.13以上とpnpmを用意し、リポジトリのルートで起動し
 
 ```bash
 pnpm install
+pnpm db:migrate
 pnpm dev
 ```
 
@@ -20,14 +21,14 @@ pnpm dev
 | ① 保存 | `POST /api/memos` に `{"text":"牛乳を買う"}` を送信 | `201 Created`、本文なし |
 | ② 一覧の再取得 | `GET /api/memos` | `200 OK`、IDを含むメモの配列 |
 
-開発中は、[Viteのプロキシ設定](../../client/vite.config.ts#L6-L11)がポート5173に届いた `/api` へのリクエストを、ポート3001のHonoに転送します。
+開発中は、[Viteのプロキシ設定](../../client/vite.config.ts#L8-L13)がポート5173に届いた `/api` へのリクエストを、ポート3001のHonoに転送します。`apiBaseUrl`の既定値は空文字列です。
 
 [client/main.tsx のフォーム](../../client/main.tsx#L20-L26)から呼ばれる `addMemo` は、状態管理とAPI通信をまとめたカスタムフック `useMemos` の中にあります。まず、①の送信部分を読みます。
 
-[client/use-memos.ts 27〜37行](../../client/use-memos.ts#L27-L37) より抜粋
+[client/use-memos.ts 29〜39行](../../client/use-memos.ts#L29-L39) より抜粋
 
 ```ts
-const response = await fetch("/api/memos", {
+const response = await fetch(`${apiBaseUrl}/api/memos`, {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ text }),
@@ -35,7 +36,7 @@ const response = await fetch("/api/memos", {
 if (!response.ok) throw new Error("メモを追加できませんでした");
 ```
 
-`JSON.stringify({ text })` で送るのは本文だけです。では、この文字列を受け取ったHonoは、どのようにSQLiteへ保存するのでしょうか。
+`JSON.stringify({ text })` で送るのは本文だけです。では、この文字列を受け取ったHonoは、どのようにD1へ保存するのでしょうか。
 
 ## 2. ルートから保存処理をたどる
 
@@ -76,23 +77,23 @@ export interface IMemoRepository {
 
 ### implementsで実装を確認する
 
-[server/infrastructure/repository/sqlite/memo.ts 6〜21行](../infrastructure/repository/sqlite/memo.ts#L6-L21)
+[server/infrastructure/repository/d1/memo.ts 6〜21行](../infrastructure/repository/d1/memo.ts#L6-L21)
 
 ```ts
-export class SqliteMemoRepository implements IMemoRepository {
-  constructor(private readonly client: typeof db) {}
+export class D1MemoRepository implements IMemoRepository {
+  constructor(private readonly client: Db) {}
 
   async getMemos(): Promise<Memo[]> {
     return this.client.select().from(memos).orderBy(desc(memos.id)).all();
   }
 
   async createMemo(text: string): Promise<void> {
-    this.client.insert(memos).values({ text }).run();
+    await this.client.insert(memos).values({ text }).run();
   }
 
   async deleteMemo(id: number): Promise<boolean> {
-    const result = this.client.delete(memos).where(eq(memos.id, id)).run();
-    return result.changes > 0;
+    const result = await this.client.delete(memos).where(eq(memos.id, id)).run();
+    return result.meta.changes > 0;
   }
 }
 ```
@@ -101,13 +102,13 @@ export class SqliteMemoRepository implements IMemoRepository {
 
 コンストラクターで受け取ったDrizzleのDBクライアントを `this.client` に保持し、3つのメソッドで使います。
 
-このクラスの役割がよく分かるのは削除処理です。SQLiteの実行結果には変更された行数が入っています。クラスはそれを `result.changes > 0` で真偽値に変換し、ルートはその値で成功の `204` と対象がない場合の `404` を選びます。
+このクラスの役割がよく分かるのは削除処理です。D1の実行結果には変更された行数が入っています。クラスはそれを `result.meta.changes > 0` で真偽値に変換し、ルートはその値で成功の `204` と対象がない場合の `404` を選びます。
 
-このように、データの読み書きをまとめ、アプリが必要とする操作として提供する部分を **Repository** と呼びます。ルート側は、SQLiteが変更行数をどのプロパティに格納するかを知る必要がありません。
+このように、データの読み書きをまとめ、アプリが必要とする操作として提供する部分を **Repository** と呼びます。ルート側は、D1が変更行数をどのプロパティに格納するかを知る必要がありません。
 
 ## 3. HonoのContextにRepositoryを渡す
 
-ルートには `new SqliteMemoRepository(db)` がありません。それでも `c.var.MemoRepository` を使える仕組みを、型・生成・受け渡しの順に確認します。
+ルートには `new D1MemoRepository(...)` がありません。それでも `c.var.MemoRepository` を使える仕組みを、型・生成・受け渡しの順に確認します。
 
 ### Contextで扱う型を決める
 
@@ -118,6 +119,10 @@ import { createFactory } from "hono/factory";
 import type { IMemoRepository } from "./repository/memo";
 
 type HonoEnv = {
+  Bindings: {
+    DB: D1Database;
+    CLIENT_ORIGIN: string;
+  };
   Variables: {
     MemoRepository: IMemoRepository;
   };
@@ -128,18 +133,19 @@ export const factory = createFactory<HonoEnv>();
 
 HonoのContext（`c`）は、1件のリクエストを処理する間、ミドルウェアとハンドラーが情報を共有するためのオブジェクトです。
 
-`Variables` の `MemoRepository: IMemoRepository` は、`MemoRepository` という名前で扱う値の型を指定します。サーバー本体と[メモのルーター](../routes/memo.ts#L17)はどちらも `factory.createApp()` を使うため、同じ型定義が適用されます。
+`Bindings`はWorkerに渡されるD1データベースとclientのオリジンの型を表します。`Variables` の `MemoRepository: IMemoRepository` は、リクエストのContextで扱う値の型を指定します。サーバー本体と[メモのルーター](../routes/memo.ts#L17)はどちらも `factory.createApp()` を使うため、同じ型定義が適用されます。
 
 ### インスタンスを生成し、Contextに設定する
 
-[server/index.ts 7〜15行](../index.ts#L7-L15)
+[server/index.ts 7〜17行](../index.ts#L7-L17)
 
 ```ts
-const memoRepository = new SqliteMemoRepository(db);
 const app = factory.createApp();
 
+app.use("/api/*", cors({ origin: (_origin, c) => c.env.CLIENT_ORIGIN }));
+
 app.use("*", async (c, next) => {
-  c.set("MemoRepository", memoRepository);
+  c.set("MemoRepository", new D1MemoRepository(createDb(c.env.DB)));
   await next();
 });
 
@@ -148,25 +154,25 @@ app.route("/api/memos", memoRoute);
 
 | 実行するタイミング | 処理 |
 | --- | --- |
-| サーバー起動時に1回 | `new SqliteMemoRepository(db)` で実体を作り、`app.use` と `app.route` で処理を登録する |
-| リクエストごと | 共通ミドルウェアが、そのリクエストの `c` に `c.set` で既存の実体を設定する |
+| Worker初期化時に1回 | `app.use` と `app.route` で処理を登録する |
+| リクエストごと | 共通ミドルウェアがD1 bindingからDBクライアントとRepositoryを作り、そのリクエストの `c` に `c.set` で設定する |
 | `await next()` の先 | 後続の検証やルート処理が実行され、ハンドラーが `c.var.MemoRepository` を参照する |
 
 `app.route("/api/memos", memoRoute)` は、ルーター内の `"/"` を `/api/memos` に、`"/:id"` を `/api/memos/:id` に対応させます。
 
-**POSTとGETのContextは別々ですが、そこに設定されるRepositoryは同じインスタンスです。** `new` がミドルウェアの外にあることを確認してください。
+**POSTとGETのContextは別々で、Repositoryも各リクエストで新しく作られます。** `new` がミドルウェアの中にあることを確認してください。
 
 ルートが必要とするRepositoryを外部の `index.ts` で用意して渡す仕組みが、依存性の注入（DI）です。型と実体の関係を整理すると、次のようになります。
 
 ```text
 型を確認するとき
   routes/memo.ts → factory.ts → IMemoRepository
-  SqliteMemoRepository は implements で同じ型に従う
+  D1MemoRepository は implements で同じ型に従う
 
 リクエストを処理するとき
   c.var.MemoRepository.createMemo(text)
-    → SqliteMemoRepository の createMemo(text)
-    → Drizzle → SQLite
+    → D1MemoRepository の createMemo(text)
+    → Drizzle → D1（SQLite）
 ```
 
 もし `c.set` の行だけを削っても、`HonoEnv` の型定義は残ります。TypeScript上はメソッドを参照できても、実行時にはRepositoryが未設定のため、呼び出しに失敗します。
@@ -220,10 +226,10 @@ export const memos = sqliteTable("memos", {
 
 ### 1件保存する
 
-第2章の `createMemo` が実行する処理を、生成されるSQLと並べます。
+第2章の `createMemo` が実行する処理を、概念的に相当するSQLと並べます。
 
 ```ts
-this.client.insert(memos).values({ text }).run();
+await this.client.insert(memos).values({ text }).run();
 ```
 
 ```sql
@@ -234,24 +240,24 @@ insert into "memos" ("id", "text") values (null, ?)
 
 `createMemo` は `.run()` の結果を返さずに終了し、ルートは保存完了後に本文なしの `201` を返します。ここまでで、データベースには新しい行があり、Reactの一覧はまだ更新されていません。
 
-> **補足**　この構成では、Drizzleが使う `better-sqlite3` の `.run()` と `.all()` は同期処理です。Repositoryのメソッドは `async` なので、呼び出し側には `Promise` を返します。
+> **補足**　D1に対するDrizzleの `.run()` と `.all()` は非同期です。Repositoryのメソッドは `async` で結果を待ち、呼び出し側に `Promise` を返します。
 
 ## 6. 一覧を取り直してReactに表示する
 
 ### GETでIDを受け取る
 
-[client/use-memos.ts 39〜42行](../../client/use-memos.ts#L39-L42) に戻り、POST成功後の処理を読みます。
+[client/use-memos.ts 41〜44行](../../client/use-memos.ts#L41-L44) に戻り、POST成功後の処理を読みます。
 
 ```ts
 setText("");
-const listResponse = await fetch("/api/memos");
+const listResponse = await fetch(`${apiBaseUrl}/api/memos`);
 if (!listResponse.ok) throw new Error("メモを読み込めませんでした");
 setMemos((await listResponse.json()) as Memo[]);
 ```
 
 `setText("")` で入力欄を空にし、次の `fetch` で一覧を取得します。HTTPメソッドの指定がないため、このリクエストはGETです。
 
-[GETハンドラー](../routes/memo.ts#L19-L22)は `await c.var.MemoRepository.getMemos()` で配列を受け取り、`c.json(memos)` で返します。`getMemos` が実行するSQLは次のとおりです。
+[GETハンドラー](../routes/memo.ts#L19-L22)は `await c.var.MemoRepository.getMemos()` で配列を受け取り、`c.json(memos)` で返します。`getMemos` に概念的に相当するSQLは次のとおりです。
 
 ```sql
 select "id", "text" from "memos" order by "memos"."id" desc
@@ -278,13 +284,13 @@ select "id", "text" from "memos" order by "memos"."id" desc
 | `Promise<Memo[]>` | `Memo[]` | 成功時に `await` で得られる配列の型 |
 | `useState<Memo[]>([])` | `Memo[]` | Reactの状態に保持する配列の型 |
 
-[client/use-memos.ts 8〜10行](../../client/use-memos.ts#L8-L10) の `useState<Memo[]>([])` では、丸括弧の `[]` が初期値で、山括弧の `Memo[]` が今後どんな要素を入れるかを示します。入力欄の `useState("")` では、初期値から `string` と推論できます。
+[client/use-memos.ts 10〜12行](../../client/use-memos.ts#L10-L12) の `useState<Memo[]>([])` では、丸括弧の `[]` が初期値で、山括弧の `Memo[]` が今後どんな要素を入れるかを示します。入力欄の `useState("")` では、初期値から `string` と推論できます。
 
 一方、`(await listResponse.json()) as Memo[]` の `as` は**型アサーション**です。クライアントとサーバーはそれぞれ独立に `Memo` 型を定義しています。仮にサーバーが `text` の代わりに `body` を返しても、`as Memo[]` はその違いを検出せず、プロパティ名も変換しません。
 
 ## 確認問題　削除ボタンを押したらどうなるか
 
-追加と同じ要領で、[削除ボタン](../../client/main.tsx#L35) → [removeMemo](../../client/use-memos.ts#L48-L59) → [DELETEハンドラー](../routes/memo.ts#L37-L52) → [deleteMemo](../infrastructure/repository/sqlite/memo.ts#L17-L20) をたどってください。
+追加と同じ要領で、[削除ボタン](../../client/main.tsx#L35) → [removeMemo](../../client/use-memos.ts#L50-L61) → [DELETEハンドラー](../routes/memo.ts#L37-L52) → [deleteMemo](../infrastructure/repository/d1/memo.ts#L17-L20) をたどってください。
 
 1. `DELETE /api/memos/2` の `2` は、どこで文字列から数値に変わりますか。
 2. IDが2の行がすでに削除されていた場合、何を根拠に `404` を返しますか。
@@ -293,9 +299,9 @@ select "id", "text" from "memos" order by "memos"."id" desc
 ### 解答
 
 1. サーバーの `memoIdSchema` が `v.transform(Number)` で数値に変換し、正の安全な整数かを確認します。不正なIDは `400` になります。
-2. `delete from "memos" where "memos"."id" = ?` の変更行数が0件なので、Repositoryが `false` を返し、ルートが `404` を選びます。
+2. `delete from "memos" where "memos"."id" = ?` の変更行数が0件なので、Repositoryが `false` を返し、ルートが `404` を選びます。変更行数は`result.meta.changes`から取得します。
 3. 削除後のGETで一覧を再取得し、`setMemos` で状態を更新したときです。削除が成功しても、続くGETが失敗すると画面には古い一覧が残ります。
 
 ---
 
-本文のリンクはこの文書からの相対パスです。clientは`workspaces/client/`、serverは`workspaces/server/`にあります。行番号と生成SQLは添付のコード調査時点のものです。入力例とレスポンス例は説明用です。
+本文のリンクはこの文書からの相対パスです。clientは`workspaces/client/`、serverは`workspaces/server/`にあります。入力例・レスポンス例・SQLは説明用です。

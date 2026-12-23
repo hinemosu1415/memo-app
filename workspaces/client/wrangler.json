@@ -1,0 +1,7 @@
+{
+  "name": "memo-app-client",
+  "compatibility_date": "2026-12-21",
+  "assets": {
+    "not_found_handling": "single-page-application"
+  }
+}

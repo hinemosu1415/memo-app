@@ -1,5 +1,7 @@
 # Drizzle ORM — TypeScriptでデータベースを操作する
 
+> **旧構成の資料**：この文書はCloudflare D1への移行前の`better-sqlite3`版を題材にしています。現行実装は`workspaces/server/db/index.ts`、`workspaces/server/infrastructure/repository/d1/memo.ts`、`workspaces/server/wrangler.json`を参照してください。現行の`pnpm db:migrate`はWranglerでローカルD1に適用します。
+
 この資料では、`memo-app` で使用している Drizzle ORM の基本的な使い方と、データベースの構造を管理するマイグレーションについて学びます。
 
 

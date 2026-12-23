@@ -1,0 +1,19 @@
+{
+	"name": "memo-app-server",
+	"main": "index.ts",
+	"compatibility_date": "2026-12-21",
+	"dev": {
+		"port": 3001
+	},
+	"vars": {
+		"CLIENT_ORIGIN": "https://memo-app-client.webken-15.workers.dev"
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "memo-app-prod",
+			"database_id": "7a0631a4-3947-4855-950b-8f3ea4de4ab0",
+			"migrations_dir": "drizzle"
+		}
+	]
+}

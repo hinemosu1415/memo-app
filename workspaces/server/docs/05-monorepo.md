@@ -37,11 +37,13 @@ memo-app/
     │   ├── package.json
     │   ├── tsconfig.json
     │   ├── vite.config.ts
+    │   ├── wrangler.json
     │   └── main.tsx
     └── server/
         ├── package.json
         ├── tsconfig.json
         ├── drizzle.config.ts
+        ├── wrangler.json
         └── index.ts
 ```
 
@@ -60,8 +62,13 @@ packages:
   - "workspaces/*"
 
 allowBuilds:
-  better-sqlite3: true
   esbuild: true
+  workerd: true
+
+minimumReleaseAgeExclude:
+  - "@cloudflare/workers-utils@0.67.1"
+  - miniflare@5.20261217.1
+  - wrangler@4.176.2
 ```
 
 - `packages`：`workspaces/*`で直下のパッケージを対象に指定します。今回の構成ではclient・serverとルート自身がWorkspaceに含まれます。
@@ -101,7 +108,7 @@ allowBuilds:
 | `type` | `"module"` を指定すると、Node.jsはこのパッケージの `.js` ファイルを、`import` や `export` を使うESモジュールとして扱います。 |
 | `scripts` | コマンドに名前を付けて登録します。ここでは `check` という名前で、ファイルを出力せずに型チェックを行う `tsc --noEmit` を実行できます。 |
 
-なお、`type` はモジュール形式の指定です。今回のserverでは、TypeScriptの実行には `tsx` を、型チェックには `tsc` を使います。
+なお、`type` はモジュール形式の指定です。今回のserverでは、ローカルのWorker実行には `wrangler` を、型チェックには `tsc` を使います。
 
 例えば、依存関係をインストールした後、ルートで次のコマンドを実行すると、serverだけを型チェックできます。
 
@@ -125,8 +132,8 @@ pnpm --filter @memo-app/server run check
 | パッケージ | dependencies | devDependencies |
 | --- | --- | --- |
 | ルート | なし | concurrently |
-| client | react、react-dom | vite、typescript |
-| server | hono、drizzle-orm、better-sqlite3、valibot | drizzle-kit、tsx、typescript |
+| client | react、react-dom | vite、@cloudflare/vite-plugin、wrangler、typescript |
+| server | hono、drizzle-orm、valibot | drizzle-kit、wrangler、@cloudflare/workers-types、typescript |
 
 **どのパッケージがどのライブラリに依存しているのかが明確になる**ことが、パッケージを分けるメリットです。
 
@@ -183,10 +190,10 @@ clientとserverが次のように起動します。
 pnpm dev（ルート）
     │
     ├── dev:client
-    │   └── clientのdev → Vite
+    │   └── clientのdev → Cloudflare Vite pluginを使うVite
     │
     └── dev:server
-        └── serverのdev → tsx
+        └── serverのdev → Wrangler
 ```
 
 ```json
@@ -211,7 +218,7 @@ pnpm dev（ルート）
 | `pnpm build` | clientのビルド |
 | `pnpm check` | clientとserverの型チェック |
 | `pnpm db:generate` | serverのマイグレーション生成 |
-| `pnpm db:migrate` | serverのマイグレーション適用 |
+| `pnpm db:migrate` | serverのローカルD1へマイグレーション適用 |
 
 `--filter`で指定したパッケージのディレクトリが実行時の作業ディレクトリになるため、serverのDrizzle設定では`./db/schema.ts`のようにserverを基準とした相対パスを利用できます。
 
